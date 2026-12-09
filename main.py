@@ -1,92 +1,90 @@
 #!/usr/bin/env python3
-"""Late Again: The One-Line Excuse-Off.
+"""One-line late excuse writer for make.fun's Late Again bounty.
 
-Writes one funny excuse for arriving late to
-$MAKEFUN_OUTPUT_DIR/entry.txt (default /output/entry.txt),
-then reads the file back and verifies it matches exactly.
+The program writes a single funny excuse for arriving late into
+``$MAKEFUN_OUTPUT_DIR/entry.txt`` (``/output/entry.txt`` when the
+variable is unset), then reads the file back and confirms the
+contents are byte-for-byte the sentence it was told to write.
 
-Gate: UTF-8 text, 1-140 characters, exactly one sentence
-(ending with '.'), not only whitespace.
+The entry gate is simple: UTF-8 text, between 1 and 140 characters,
+exactly one sentence, and nothing but the sentence itself.
 
-Usage:
-    python3 main.py              # write + verify
-    python3 main.py --validate   # gate check only, write nothing
+    python3 main.py              write the entry and verify it
+    python3 main.py --validate   only check the sentence, write nothing
 """
 
 import os
 import sys
 
-# The chosen excuse: 78 characters, one sentence.
-EXCUSE = "I got stuck behind a funeral procession and it felt rude to overtake the dead."
+LINE = "I got stuck behind a funeral procession and it felt rude to overtake the dead."
 
-MIN_CHARS = 1
-MAX_CHARS = 140
+LOWER = 1
+UPPER = 140
 
 
-def gate_failures(text):
-    """Return a list of gate failures; empty means the text passes."""
-    failures = []
-    if not text:
-        failures.append("text is empty")
-    if len(text) < MIN_CHARS:
-        failures.append("text is shorter than %d character(s)" % MIN_CHARS)
-    if len(text) > MAX_CHARS:
-        failures.append(
-            "text is %d characters, over the %d-character limit"
-            % (len(text), MAX_CHARS)
-        )
+def problems(text):
+    """Collect every way `text` breaks the entry gate."""
+    found = []
+    if text == "":
+        found.append("empty text")
+    if len(text) < LOWER:
+        found.append(f"only {len(text)} characters, need at least {LOWER}")
+    if len(text) > UPPER:
+        found.append(f"{len(text)} characters, over the {UPPER} limit")
     if text.strip() == "":
-        failures.append("text is only whitespace")
-    if text != text.strip():
-        failures.append("text has leading or trailing whitespace")
+        found.append("whitespace only")
+    if text.strip() != text:
+        found.append("leading or trailing whitespace")
     if "\n" in text or "\r" in text:
-        failures.append("text must be a single line")
-    # One sentence: exactly one sentence-ending mark, and it ends the text.
-    if text.count(".") != 1 or not text.endswith("."):
-        failures.append("text must be exactly one sentence ending with '.'")
-    return failures
+        found.append("more than one line")
+    if not text.endswith(".") or text.count(".") != 1:
+        found.append("must be exactly one sentence ending in '.'")
+    return found
 
 
-def validate(text):
-    """Check the gate without writing any file."""
-    failures = gate_failures(text)
-    if failures:
-        for failure in failures:
-            print("FAIL: %s" % failure, file=sys.stderr)
+def show_problems(found):
+    for item in found:
+        print(f"FAIL: {item}", file=sys.stderr)
+
+
+def check_only():
+    """Validate the sentence without touching the filesystem."""
+    found = problems(LINE)
+    if found:
+        show_problems(found)
         return 1
-    print("OK: %d characters, single sentence, gate passed." % len(text))
+    print(f"OK: {len(LINE)} characters, one sentence, gate passed.")
     return 0
 
 
-def write_entry(text, out_dir):
-    """Write text to entry.txt, read it back, confirm an exact match."""
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
-    with open(path, "r", encoding="utf-8") as handle:
-        written = handle.read()
-    if written != text:
-        print("FAIL: entry.txt does not match the sentence", file=sys.stderr)
-        return 1, path
-    return 0, path
+def emit(text):
+    """Write `text` to entry.txt and prove the round trip is exact."""
+    directory = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(directory, exist_ok=True)
+    target = os.path.join(directory, "entry.txt")
+    with open(target, "w", encoding="utf-8") as out:
+        out.write(text)
+    with open(target, "r", encoding="utf-8") as back:
+        again = back.read()
+    if again != text:
+        print("FAIL: entry.txt came back different", file=sys.stderr)
+        return 1
+    print(f"Wrote {target} ({len(text)} characters), verified exact match.")
+    return 0
 
 
-def main(argv):
+def run(argv):
+    if "--help" in argv or "-h" in argv:
+        print(__doc__.strip())
+        return 0
     if "--validate" in argv:
-        return validate(EXCUSE)
-    failures = gate_failures(EXCUSE)
-    if failures:
-        for failure in failures:
-            print("FAIL: %s" % failure, file=sys.stderr)
+        return check_only()
+    found = problems(LINE)
+    if found:
+        show_problems(found)
         return 1
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    code, path = write_entry(EXCUSE, out_dir)
-    if code != 0:
-        return code
-    print("Wrote %s (%d characters), verified exact match." % (path, len(EXCUSE)))
-    return 0
+    return emit(LINE)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(run(sys.argv[1:]))
